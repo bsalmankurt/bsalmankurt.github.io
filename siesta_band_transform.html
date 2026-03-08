@@ -1,10 +1,11 @@
 <!DOCTYPE html>
 <html lang="tr">
 <head>
-  <meta charset="UTF-8">
-  <title>Siesta band çizdirilebilir hale getirme aracı</title>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  <title>Siesta Band Çizdirme ve Görselleştirme Aracı</title>
+  <script src="https://cdn.plot.ly/plotly-2.24.1.min.js"></script>
+  
   <style>
-    /* Önceki stil tanımları aynen korundu */
     body {
       font-family: 'Segoe UI', sans-serif;
       margin: 0;
@@ -22,6 +23,7 @@
       border-radius: 15px;
       backdrop-filter: blur(10px);
       box-shadow: 0 0 20px rgba(0, 118, 255, 0.1);
+      margin-bottom: 2rem;
     }
 
     h1 {
@@ -36,6 +38,7 @@
       line-height: 1.6;
       margin-bottom: 2rem;
       color: #cccccc;
+      text-align: center;
     }
 
     input[type="file"] {
@@ -48,6 +51,7 @@
       border-radius: 8px;
       color: white;
       cursor: pointer;
+      box-sizing: border-box;
       transition: all 0.3s ease;
     }
 
@@ -78,13 +82,16 @@
     }
 
     .link-container {
-      margin-top: 2rem;
+      margin-top: 1rem;
+      display: flex;
+      gap: 10px;
+      justify-content: center;
     }
 
     .link-container a {
-      display: block;
+      flex: 1;
+      text-align: center;
       padding: 1rem;
-      margin: 0.5rem 0;
       background: rgba(0, 243, 255, 0.1);
       border: 1px solid #00f3ff;
       border-radius: 8px;
@@ -95,15 +102,43 @@
 
     .link-container a:hover {
       background: rgba(0, 243, 255, 0.2);
-      transform: translateX(10px);
+      transform: translateY(-3px);
       box-shadow: 0 0 15px rgba(0, 243, 255, 0.2);
     }
 
-    code {
-      background: rgba(0, 243, 255, 0.1);
-      padding: 0.2rem 0.4rem;
-      border-radius: 4px;
-      color: #00f3ff;
+    /* Grafikler için kapsayıcı stil (Yan yana dizilim) */
+    #plotsContainer {
+      display: none; /* Başlangıçta gizli */
+      flex-wrap: wrap;
+      gap: 20px;
+      justify-content: center;
+      margin-top: 2rem;
+    }
+
+    .plot-wrapper {
+      background: white;
+      padding: 10px;
+      border-radius: 10px;
+      box-shadow: 0 0 20px rgba(0,0,0,0.5);
+    }
+
+    .plot-div {
+      width: 500px;
+      height: 800px;
+      background: white;
+    }
+
+    .download-btn {
+      background-color: #4CAF50;
+      background-image: none;
+      display: none; /* Grafik çizilince açılacak */
+      margin-top: 10px;
+    }
+
+    .download-btn:hover {
+      background-color: #45a049;
+      transform: none;
+      box-shadow: none;
     }
 
     @keyframes fadeIn {
@@ -111,23 +146,37 @@
       to { opacity: 1; transform: translateY(0); }
     }
 
-    .container {
+    .container, #plotsContainer {
       animation: fadeIn 0.5s ease-out;
     }
   </style>
 </head>
 <body>
+
   <div class="container">
     <h1>Siesta Band Çizdirme Aracı</h1>
-    <p> Bu araç sayesinde .bands uzantılı dosya, grafikler için çizilebilir hale getirilmektedir. Dosyayı yükleyin ve dönüştüre basın. </p>
-    <input type="file" id="fileInput">
-    <button id="processButton">Dönüştür</button>
+    <p><code>.bands</code> uzantılı dosyayı yükleyin. Spin-polarize duruma göre 1 veya 2 dosya otomatik olarak oluşturulacak ve grafikleri çizilecektir.</p>
+    <input type="file" id="fileInput" accept=".bands">
+    <button id="processButton">Dönüştür ve Grafikleri Çiz</button>
 
     <div class="link-container" id="downloadLinks"></div>
   </div>
 
+  <div id="plotsContainer">
+    <div class="plot-wrapper" id="wrapper1" style="display: none;">
+      <h3 id="title1" style="color: black; text-align: center; margin: 5px 0;">Bant Yapısı</h3>
+      <div id="plotDiv1" class="plot-div"></div>
+      <button class="download-btn" id="dlBtn1">Grafiği İndir (300 DPI PNG)</button>
+    </div>
+
+    <div class="plot-wrapper" id="wrapper2" style="display: none;">
+      <h3 style="color: black; text-align: center; margin: 5px 0;">Spin Down</h3>
+      <div id="plotDiv2" class="plot-div"></div>
+      <button class="download-btn" id="dlBtn2">Spin Down İndir (300 DPI PNG)</button>
+    </div>
+  </div>
+
   <script>
-    // Hata ayıklama için console.log'lar eklendi
     function formatFirst(num) {
       let s = Number(num).toFixed(4);
       return s.padStart(7, ' ');
@@ -138,8 +187,107 @@
       return s.padStart(12, ' ');
     }
 
+    // Plotly çizim fonksiyonu
+    function drawPlot(divId, dataArray, buttonId, filename) {
+      let x = [];
+      let y = []; 
+      
+      for(let i = 0; i < dataArray.length; i++) {
+        let parts = dataArray[i].trim().split(/\s+/);
+        if(parts.length < 2) continue; 
+        
+        x.push(parseFloat(parts[0]));
+        
+        for(let j = 1; j < parts.length; j++) {
+            if(!y[j-1]) y[j-1] = [];
+            y[j-1].push(parseFloat(parts[j]));
+        }
+      }
+
+      let traces = [];
+      for(let i = 0; i < y.length; i++) {
+        traces.push({
+            x: x,
+            y: y[i],
+            mode: 'lines',
+            line: {color: 'black', width: 1},
+            showlegend: false,
+            hoverinfo: 'none' 
+        });
+      }
+
+      const minX = Math.min(...x);
+      const maxX = Math.max(...x);
+
+      // K-noktası indeksleri ve yüksek simetri noktaları
+      let shapes = [
+        { type: 'line', x0: minX, x1: maxX, y0: 0, y1: 0, line: {color: 'green', dash: 'dash'} }
+      ];
+      let annotations = [];
+      
+      const k_indices = [0, 50, 100, 150];
+      const k_labels = ['Γ', 'M', 'K', 'Γ'];
+
+      k_indices.forEach((idx, index) => {
+          if(x[idx] !== undefined) {
+              if (index > 0 && index < k_indices.length - 1) {
+                  shapes.push({ type: 'line', x0: x[idx], x1: x[idx], y0: -2, y1: 2, line: {color: 'green'} });
+              }
+              annotations.push({ x: x[idx], y: -2, xref: 'x', yref: 'y', text: k_labels[index], showarrow: false, yanchor: 'top', font: {size: 20, color: 'black'}, yshift: -10 });
+          }
+      });
+
+      // Çerçeveli ve güncellenmiş eksen ayarları
+      let layout = {
+        yaxis: { 
+            title: 'Energy (eV)', 
+            range: [-2, 2], 
+            titlefont: {size: 20}, 
+            tickfont: {size: 16},
+            zeroline: false,
+            showline: true,        // Y ekseni çizgisini göster
+            mirror: true,          // Çizgiyi karşı tarafa (sağa) aynala
+            linecolor: 'black',    // Çizgi rengi
+            linewidth: 2           // Çerçeve kalınlığı
+        },
+        xaxis: { 
+            showticklabels: false, 
+            range: [minX, maxX],
+            zeroline: false,
+            showline: true,        // X ekseni çizgisini göster (alt)
+            mirror: true,          // Çizgiyi karşı tarafa (üste) aynala
+            linecolor: 'black',    // Çizgi rengi
+            linewidth: 2           // Çerçeve kalınlığı
+        },
+        shapes: shapes,
+        annotations: annotations,
+        margin: { t: 40, b: 60, l: 80, r: 40 },
+        plot_bgcolor: 'white',     // Arka planın beyaz olmasını garanti eder
+        paper_bgcolor: 'white'
+      };
+
+      Plotly.newPlot(divId, traces, layout).then(function() {
+        // Çizim bitince butonu göster
+        let btn = document.getElementById(buttonId);
+        btn.style.display = 'block';
+        
+        // Eskiden kalma event listener'ları temizle ve yenisini ekle
+        let newBtn = btn.cloneNode(true);
+        btn.parentNode.replaceChild(newBtn, btn);
+        
+        newBtn.addEventListener('click', function() {
+            Plotly.downloadImage(divId, {
+                format: 'png',
+                width: 500,
+                height: 800,
+                filename: filename,
+                scale: 3 
+            });
+        });
+      });
+    }
+
     function processFile(text) {
-      console.log('Dosya işleniyor...');
       const lines = text.split(/\r?\n/).map(line => line.trim()).filter(line => line !== '');
       if (lines.length < 4) {
         alert("Hata: Geçersiz dosya formatı!");
@@ -158,9 +306,9 @@
         return;
       }
 
-      const a = parseInt(headerTokens[0], 10);
-      const b = parseInt(headerTokens[1], 10);
-      const c = parseInt(headerTokens[2], 10);
+      const a = parseInt(headerTokens[0], 10); // band sayısı
+      const b = parseInt(headerTokens[1], 10); // spin durumu (1 veya 2)
+      const c = parseInt(headerTokens[2], 10); // k noktası sayısı
       
       if (isNaN(a) || isNaN(b) || isNaN(c)) {
         alert("Hata: Geçersiz a/b/c değerleri!");
@@ -170,8 +318,6 @@
       const toplam = a * b + 1;
       const remainingText = lines.slice(4).join(' ');
       const allTokens = remainingText.split(/\s+/).filter(tok => tok !== "");
-
-      console.log(`Beklenen token: ${c * toplam}, Mevcut token: ${allTokens.length}`);
       
       if (allTokens.length < c * toplam) {
         alert(`Hata: Eksik veri! Beklenen: ${c * toplam}, Bulunan: ${allTokens.length}`);
@@ -191,6 +337,7 @@
           return;
         }
 
+        // Fermi enerji kaydırması
         row[0] += fermi;
 
         if (b === 1) {
@@ -212,61 +359,78 @@
         }
       }
 
+      // Dosya indirme linklerini oluştur ve Grafikleri tetikle
       const downloadLinksDiv = document.getElementById("downloadLinks");
       downloadLinksDiv.innerHTML = "";
+      
+      const plotsContainer = document.getElementById("plotsContainer");
+      const wrapper1 = document.getElementById("wrapper1");
+      const wrapper2 = document.getElementById("wrapper2");
+      
+      plotsContainer.style.display = "flex";
 
       if (b === 1) {
+        // Dosya İndirme Linki
         const fileContent = outputSingle.join('\n');
         const blob = new Blob([fileContent], { type: 'text/plain' });
-        const url = URL.createObjectURL(blob);
         const aLink = document.createElement("a");
-        aLink.href = url;
+        aLink.href = URL.createObjectURL(blob);
         aLink.download = "band.dat";
-        aLink.textContent = "band.dat dosyasını indir";
+        aLink.textContent = "band.dat İndir";
         downloadLinksDiv.appendChild(aLink);
+
+        // Grafik Çizimi (Tek)
+        document.getElementById("title1").textContent = "Bant Yapısı";
+        wrapper1.style.display = "block";
+        wrapper2.style.display = "none";
+        drawPlot('plotDiv1', outputSingle, 'dlBtn1', 'band_yapisi');
+
       } else {
+        // Dosya İndirme Linkleri
         const upContent = outputUp.join('\n');
         const blobUp = new Blob([upContent], { type: 'text/plain' });
-        const urlUp = URL.createObjectURL(blobUp);
         const aLinkUp = document.createElement("a");
-        aLinkUp.href = urlUp;
+        aLinkUp.href = URL.createObjectURL(blobUp);
         aLinkUp.download = "band_up.dat";
-        aLinkUp.textContent = "band_up.dat dosyasını indir";
+        aLinkUp.textContent = "band_up.dat İndir";
         downloadLinksDiv.appendChild(aLinkUp);
 
         const downContent = outputDown.join('\n');
         const blobDown = new Blob([downContent], { type: 'text/plain' });
-        const urlDown = URL.createObjectURL(blobDown);
         const aLinkDown = document.createElement("a");
-        aLinkDown.href = urlDown;
+        aLinkDown.href = URL.createObjectURL(blobDown);
         aLinkDown.download = "band_down.dat";
-        aLinkDown.textContent = "band_down.dat dosyasını indir";
+        aLinkDown.textContent = "band_down.dat İndir";
         downloadLinksDiv.appendChild(aLinkDown);
+
+        // Grafik Çizimi (Yan Yana Çift)
+        document.getElementById("title1").textContent = "Spin Up";
+        wrapper1.style.display = "block";
+        wrapper2.style.display = "block";
+        
+        drawPlot('plotDiv1', outputUp, 'dlBtn1', 'band_spin_up');
+        drawPlot('plotDiv2', outputDown, 'dlBtn2', 'band_spin_down');
       }
-      console.log('İşlem başarıyla tamamlandı!');
     }
 
     document.getElementById("processButton").addEventListener("click", function() {
-      console.log('Dönüştürme butonuna tıklandı');
       const fileInput = document.getElementById("fileInput");
       if (fileInput.files.length === 0) {
-        alert("Lütfen önce bir dosya seçin!");
+        alert("Lütfen önce bir .bands dosyası seçin!");
         return;
       }
+      
       const file = fileInput.files[0];
       const reader = new FileReader();
       
       reader.onload = function(e) {
-        console.log('Dosya okuma tamamlandı');
         processFile(e.target.result);
       };
       
-      reader.onerror = function(error) {
-        console.error('Dosya okuma hatası:', error);
+      reader.onerror = function() {
         alert("Dosya okunamadı!");
       };
       
-      console.log('Dosya okunuyor...');
       reader.readAsText(file);
     });
   </script>
