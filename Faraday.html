@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Manuel İndüklenmiş Elektrik Alan Simülasyonu - Beyaz Tema</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #ffffff; /* Beyaz arka plan */
+            color: #333333; /* Koyu gri metin */
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        #ui-container {
+            position: absolute;
+            bottom: 30px;
+            width: 100%;
+            text-align: center;
+            z-index: 10;
+        }
+        #info {
+            position: absolute;
+            top: 20px;
+            width: 100%;
+            text-align: center;
+            pointer-events: none;
+        }
+        #info h1 { margin: 0; font-size: 24px; color: #000000; }
+        .legend {
+            display: inline-block;
+            margin-top: 10px;
+            padding: 10px;
+            background: rgba(255, 255, 255, 0.9);
+            border: 1px solid #cccccc;
+            border-radius: 5px;
+        }
+        .blue { color: #0066cc; font-weight: bold; } /* Daha koyu mavi */
+        .red { color: #cc0000; font-weight: bold; } /* Daha koyu kırmızı */
+        
+        /* Kaydırıcı Stili */
+        input[type=range] {
+            width: 50%;
+            max-width: 400px;
+            cursor: pointer;
+        }
+        .slider-label {
+            font-size: 18px;
+            margin-bottom: 10px;
+            display: block;
+            font-weight: bold;
+        }
+        .warning {
+            color: #d9534f;
+            font-size: 14px;
+            margin-top: 5px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div id="info">
+        <h1>Faraday Yasası: Manuel Kontrol</h1>
+        <div class="legend">
+            <span class="blue">Mavi Oklar:</span> Manyetik Alan (B)<br>
+            <span class="red">Kırmızı Oklar:</span> İndüklenmiş Elektrik Alan (E)
+        </div>
+    </div>
+
+    <div id="ui-container">
+        <label class="slider-label" for="b-slider">Manyetik Alan (B) Şiddeti: <span id="b-value">0.0</span></label>
+        <input type="range" id="b-slider" min="0" max="10" step="0.1" value="0">
+        <div class="warning">Dikkat: E alanı yalnızca kaydırıcıyı hareket ettirdiğinde (dB/dt ≠ 0 iken) oluşur!</div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <script>
+        // Sahne Kurulumu
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xffffff); // Three.js arka planını beyaz yap
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(20, 15, 20);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+
+        // Izgara Ekleme (Beyaz zemin için koyu renkler)
+        const gridHelper = new THREE.GridHelper(30, 30, 0x888888, 0xcccccc);
+        scene.add(gridHelper);
+
+        const bArrows = [];
+        const eArrows = [];
+
+        // B Alanı Okları (Sadece Yukarı Yönlü)
+        const bColor = 0x0066cc; // Görünürlüğü artırılmış mavi
+        const bRadius = 4;
+        const bGridSize = 4;
+        
+        for (let x = -bRadius; x <= bRadius; x += bGridSize/2) {
+            for (let z = -bRadius; z <= bRadius; z += bGridSize/2) {
+                if (Math.sqrt(x*x + z*z) <= bRadius) {
+                    const dir = new THREE.Vector3(0, 1, 0); 
+                    const origin = new THREE.Vector3(x, 0, z);
+                    const arrow = new THREE.ArrowHelper(dir, origin, 0.01, bColor, 0.5, 0.3);
+                    scene.add(arrow);
+                    bArrows.push(arrow);
+                }
+            }
+        }
+
+        // E Alanı Okları (Dairesel)
+        const eColor = 0xcc0000; // Görünürlüğü artırılmış kırmızı
+        const eRadius = 8;
+        const eSegments = 24;
+
+        for (let i = 0; i < eSegments; i++) {
+            const angle = (i / eSegments) * Math.PI * 2;
+            const x = Math.cos(angle) * eRadius;
+            const z = Math.sin(angle) * eRadius;
+            
+            const origin = new THREE.Vector3(x, 0, z);
+            const dir = new THREE.Vector3(-Math.sin(angle), 0, Math.cos(angle));
+            
+            const arrow = new THREE.ArrowHelper(dir, origin, 0.01, eColor, 0.8, 0.4);
+            arrow.visible = false;
+            scene.add(arrow);
+            eArrows.push({
+                helper: arrow,
+                baseDir: dir
+            });
+        }
+
+        // Değişkenler
+        const bSlider = document.getElementById('b-slider');
+        const bValueDisplay = document.getElementById('b-value');
+        
+        let targetB = parseFloat(bSlider.value);
+        let currentB = targetB;
+
+        // Kaydırıcı Dinleyicisi
+        bSlider.addEventListener('input', (event) => {
+            targetB = parseFloat(event.target.value);
+            bValueDisplay.textContent = targetB.toFixed(1);
+        });
+
+        // Animasyon Döngüsü
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // Nümerik türev hesaplaması (yumuşatılmış geçiş)
+            let deltaB = (targetB - currentB) * 0.15; 
+            currentB += deltaB;
+            let dBdt = deltaB; 
+
+            // B Oklarını Güncelle
+            bArrows.forEach(arrow => {
+                let length = Math.max(0.01, currentB); 
+                arrow.setLength(length, length * 0.2, length * 0.1);
+                arrow.visible = currentB > 0.05; 
+            });
+
+            // E Oklarını Güncelle (Büyütülmüş Çarpanlar)
+            eArrows.forEach(obj => {
+                // Elektrik alan vektörlerini daha büyük göstermek için çarpanı 15 yaptık
+                let eMag = Math.abs(dBdt) * 15; 
+                
+                if (eMag > 0.05) {
+                    obj.helper.visible = true;
+                    let direction = dBdt > 0 ? 1 : -1;
+                    
+                    const currentDir = new THREE.Vector3().copy(obj.baseDir).multiplyScalar(direction);
+                    obj.helper.setDirection(currentDir);
+                    
+                    let length = Math.max(0.01, eMag);
+                    // Ok başlıklarını kalınlaştırdık (length * 0.3 ve length * 0.2)
+                    obj.helper.setLength(length, length * 0.3, length * 0.2);
+                } else {
+                    obj.helper.visible = false;
+                }
+            });
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        // Pencere Boyutu
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
