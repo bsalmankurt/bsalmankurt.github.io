@@ -2,21 +2,24 @@
 <html lang="tr">
 <head>
     <meta charset="UTF-8">
-    <title>Manuel İndüklenmiş Elektrik Alan Simülasyonu - Beyaz Tema</title>
+    <title>Manuel İndüklenmiş Elektrik Alan Simülasyonu - Değişken r Yarıçapı</title>
     <style>
         body {
             margin: 0;
             overflow: hidden;
-            background-color: #ffffff; /* Beyaz arka plan */
-            color: #333333; /* Koyu gri metin */
+            background-color: #ffffff;
+            color: #333333;
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
         }
         #ui-container {
             position: absolute;
-            bottom: 30px;
+            bottom: 20px;
             width: 100%;
             text-align: center;
             z-index: 10;
+            background: rgba(255, 255, 255, 0.8);
+            padding: 15px 0;
+            border-top: 1px solid #ddd;
         }
         #info {
             position: absolute;
@@ -33,20 +36,34 @@
             background: rgba(255, 255, 255, 0.9);
             border: 1px solid #cccccc;
             border-radius: 5px;
+            text-align: left;
         }
-        .blue { color: #0066cc; font-weight: bold; } /* Daha koyu mavi */
-        .red { color: #cc0000; font-weight: bold; } /* Daha koyu kırmızı */
+        .blue { color: #0066cc; font-weight: bold; }
+        .red { color: #cc0000; font-weight: bold; }
+        .b-boundary { color: #0066cc; border-bottom: 2px dashed #0066cc; }
+        .e-boundary { color: #888888; border-bottom: 2px dashed #888888; }
         
-        /* Kaydırıcı Stili */
+        .control-group {
+            margin-bottom: 15px;
+        }
         input[type=range] {
             width: 50%;
             max-width: 400px;
             cursor: pointer;
+            vertical-align: middle;
         }
         .slider-label {
-            font-size: 18px;
-            margin-bottom: 10px;
-            display: block;
+            font-size: 16px;
+            display: inline-block;
+            width: 250px;
+            text-align: right;
+            margin-right: 10px;
+            font-weight: bold;
+        }
+        .slider-value {
+            display: inline-block;
+            width: 40px;
+            text-align: left;
             font-weight: bold;
         }
         .warning {
@@ -59,26 +76,35 @@
 </head>
 <body>
     <div id="info">
-        <h1>Faraday Yasası: Manuel Kontrol</h1>
+        <h1>Faraday Yasası: Değişken Uzaklık (r) İncelemesi</h1>
         <div class="legend">
             <span class="blue">Mavi Oklar:</span> Manyetik Alan (B)<br>
-            <span class="red">Kırmızı Oklar:</span> İndüklenmiş Elektrik Alan (E)
+            <span class="b-boundary">Mavi Kesik Çizgi:</span> B Alanının Sınırı (R = 4)<br>
+            <span class="red">Kırmızı Oklar:</span> İndüklenmiş Elektrik Alan (E)<br>
+            <span class="e-boundary">Gri Kesik Çizgi:</span> Faraday İlmeği Yarıçapı (r)
         </div>
     </div>
 
     <div id="ui-container">
-        <label class="slider-label" for="b-slider">Manyetik Alan (B) Şiddeti: <span id="b-value">0.0</span></label>
-        <input type="range" id="b-slider" min="0" max="10" step="0.1" value="0">
-        <div class="warning">Dikkat: E alanı yalnızca kaydırıcıyı hareket ettirdiğinde (dB/dt ≠ 0 iken) oluşur!</div>
+        <div class="control-group">
+            <label class="slider-label" for="b-slider">Manyetik Alan (B) Şiddeti:</label>
+            <input type="range" id="b-slider" min="0" max="10" step="0.1" value="0">
+            <span class="slider-value" id="b-value">0.0</span>
+        </div>
+        <div class="control-group">
+            <label class="slider-label" for="r-slider">İncelenen Uzaklık (r):</label>
+            <input type="range" id="r-slider" min="1" max="12" step="0.5" value="8">
+            <span class="slider-value" id="r-value">8.0</span>
+        </div>
+        <div class="warning">E alanı yalnızca B şiddeti değiştirilirken (dB/dt ≠ 0 iken) görünür! E alanının şiddeti r'ye bağlı olarak fiziksel formüllere göre hesaplanmaktadır.</div>
     </div>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 
     <script>
-        // Sahne Kurulumu
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0xffffff); // Three.js arka planını beyaz yap
+        scene.background = new THREE.Color(0xffffff);
 
         const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
         camera.position.set(20, 15, 20);
@@ -91,18 +117,53 @@
         controls.enableDamping = true;
         controls.dampingFactor = 0.05;
 
-        // Izgara Ekleme (Beyaz zemin için koyu renkler)
         const gridHelper = new THREE.GridHelper(30, 30, 0x888888, 0xcccccc);
         scene.add(gridHelper);
 
         const bArrows = [];
         const eArrows = [];
 
-        // B Alanı Okları (Sadece Yukarı Yönlü)
-        const bColor = 0x0066cc; // Görünürlüğü artırılmış mavi
-        const bRadius = 4;
+        // Fiziksel Sabitler
+        const bRadius = 4; // Manyetik alan bölgesi sınırı (R)
+        let eRadius = 8;   // İncelenen noktanın uzaklığı (r)
+        const circleSegments = 64;
+
+        // Manyetik Alan Sınır Çemberi (Mavi Kesik Çizgi)
+        const bBoundaryMaterial = new THREE.LineDashedMaterial({ color: 0x0066cc, dashSize: 0.5, gapSize: 0.2, linewidth: 2 });
+        const bBoundaryPoints = [];
+        for (let i = 0; i <= circleSegments; i++) {
+            const theta = (i / circleSegments) * Math.PI * 2;
+            bBoundaryPoints.push(new THREE.Vector3(Math.cos(theta) * bRadius, 0, Math.sin(theta) * bRadius));
+        }
+        const bBoundaryGeometry = new THREE.BufferGeometry().setFromPoints(bBoundaryPoints);
+        const bBoundaryCircle = new THREE.Line(bBoundaryGeometry, bBoundaryMaterial);
+        bBoundaryCircle.computeLineDistances();
+        scene.add(bBoundaryCircle);
+
+        // Faraday İlmeği (Gri Kesik Çizgi)
+        const eBoundaryMaterial = new THREE.LineDashedMaterial({ color: 0x888888, dashSize: 0.5, gapSize: 0.2, linewidth: 2 });
+        // Dinamik güncelleme için BufferGeometry'ye biraz farklı yaklaşıyoruz
+        const eBoundaryGeometry = new THREE.BufferGeometry();
+        const positions = new Float32Array((circleSegments + 1) * 3);
+        eBoundaryGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        const eBoundaryCircle = new THREE.Line(eBoundaryGeometry, eBoundaryMaterial);
+        scene.add(eBoundaryCircle);
+
+        // Geometriyi r değerine göre güncelleyen fonksiyon
+        function updateFaradayLoopGeometry(radius) {
+            const posAttr = eBoundaryCircle.geometry.attributes.position;
+            for (let i = 0; i <= circleSegments; i++) {
+                const theta = (i / circleSegments) * Math.PI * 2;
+                posAttr.setXYZ(i, Math.cos(theta) * radius, 0, Math.sin(theta) * radius);
+            }
+            posAttr.needsUpdate = true;
+            eBoundaryCircle.computeLineDistances();
+        }
+        updateFaradayLoopGeometry(eRadius); // Başlangıç durumu
+
+        // B Alanı Okları
+        const bColor = 0x0066cc;
         const bGridSize = 4;
-        
         for (let x = -bRadius; x <= bRadius; x += bGridSize/2) {
             for (let z = -bRadius; z <= bRadius; z += bGridSize/2) {
                 if (Math.sqrt(x*x + z*z) <= bRadius) {
@@ -115,11 +176,9 @@
             }
         }
 
-        // E Alanı Okları (Dairesel)
-        const eColor = 0xcc0000; // Görünürlüğü artırılmış kırmızı
-        const eRadius = 8;
+        // E Alanı Okları
+        const eColor = 0xcc0000;
         const eSegments = 24;
-
         for (let i = 0; i < eSegments; i++) {
             const angle = (i / eSegments) * Math.PI * 2;
             const x = Math.cos(angle) * eRadius;
@@ -133,53 +192,77 @@
             scene.add(arrow);
             eArrows.push({
                 helper: arrow,
-                baseDir: dir
+                angle: angle // Yön ve konum hesaplaması için açıyı saklıyoruz
             });
         }
 
-        // Değişkenler
+        // UI Değişkenleri ve Dinleyiciler
         const bSlider = document.getElementById('b-slider');
         const bValueDisplay = document.getElementById('b-value');
+        const rSlider = document.getElementById('r-slider');
+        const rValueDisplay = document.getElementById('r-value');
         
         let targetB = parseFloat(bSlider.value);
         let currentB = targetB;
 
-        // Kaydırıcı Dinleyicisi
         bSlider.addEventListener('input', (event) => {
             targetB = parseFloat(event.target.value);
             bValueDisplay.textContent = targetB.toFixed(1);
+        });
+
+        rSlider.addEventListener('input', (event) => {
+            eRadius = parseFloat(event.target.value);
+            rValueDisplay.textContent = eRadius.toFixed(1);
+            
+            // 1. Gri çemberi güncelle
+            updateFaradayLoopGeometry(eRadius);
+            
+            // 2. Kırmızı okların yerini ve taban yönlerini güncelle
+            eArrows.forEach(obj => {
+                const x = Math.cos(obj.angle) * eRadius;
+                const z = Math.sin(obj.angle) * eRadius;
+                obj.helper.position.set(x, 0, z);
+            });
         });
 
         // Animasyon Döngüsü
         function animate() {
             requestAnimationFrame(animate);
 
-            // Nümerik türev hesaplaması (yumuşatılmış geçiş)
             let deltaB = (targetB - currentB) * 0.15; 
             currentB += deltaB;
             let dBdt = deltaB; 
 
-            // B Oklarını Güncelle
             bArrows.forEach(arrow => {
                 let length = Math.max(0.01, currentB); 
                 arrow.setLength(length, length * 0.2, length * 0.1);
                 arrow.visible = currentB > 0.05; 
             });
 
-            // E Oklarını Güncelle (Büyütülmüş Çarpanlar)
+            // Fiziksel E Alanı Büyüklük Çarpanı (Ampere/Faraday Yasasına Göre)
+            let physicsMultiplier = 0;
+            if (eRadius <= bRadius) {
+                // R bölgesinin içindeysek E, r ile doğru orantılı artar
+                physicsMultiplier = eRadius / 2;
+            } else {
+                // R bölgesinin dışındaysak E, 1/r ile ters orantılı zayıflar
+                physicsMultiplier = (bRadius * bRadius) / (2 * eRadius);
+            }
+
             eArrows.forEach(obj => {
-                // Elektrik alan vektörlerini daha büyük göstermek için çarpanı 15 yaptık
-                let eMag = Math.abs(dBdt) * 15; 
+                // Görsellik için sabit bir katsayı(10) ile çarpıyoruz, ancak fiziksel dağılım korunuyor
+                let eMag = Math.abs(dBdt) * physicsMultiplier * 10; 
                 
                 if (eMag > 0.05) {
                     obj.helper.visible = true;
                     let direction = dBdt > 0 ? 1 : -1;
                     
-                    const currentDir = new THREE.Vector3().copy(obj.baseDir).multiplyScalar(direction);
+                    // Yön her zaman teğettir
+                    const baseDir = new THREE.Vector3(-Math.sin(obj.angle), 0, Math.cos(obj.angle));
+                    const currentDir = baseDir.multiplyScalar(direction);
                     obj.helper.setDirection(currentDir);
                     
                     let length = Math.max(0.01, eMag);
-                    // Ok başlıklarını kalınlaştırdık (length * 0.3 ve length * 0.2)
                     obj.helper.setLength(length, length * 0.3, length * 0.2);
                 } else {
                     obj.helper.visible = false;
@@ -190,7 +273,6 @@
             renderer.render(scene, camera);
         }
 
-        // Pencere Boyutu
         window.addEventListener('resize', () => {
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
