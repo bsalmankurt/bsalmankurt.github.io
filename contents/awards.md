@@ -10,3 +10,4 @@
 * [Tork Animasyonu](https://bsalmankurt.github.io/tork.html)
 * [Vektörel Çarpım Animasyonu](https://bsalmankurt.github.io/vektorel_carpim.html)
 * [Lityum Batarya Animasyonu](https://bsalmankurt.github.io/Li-batarya.html)
+* [PDF birleştirme](https://bsalmankurt.github.io/pdf-merge.html)
