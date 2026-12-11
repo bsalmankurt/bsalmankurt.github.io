@@ -11,4 +11,3 @@
 * [Vektörel Çarpım Animasyonu](https://bsalmankurt.github.io/vektorel_carpim.html)
 * [Lityum Batarya Animasyonu](https://bsalmankurt.github.io/Li-batarya.html)
 * [PDF birleştirme](https://bsalmankurt.github.io/pdf-merge.html)
-* [Sınav okuma(beta)](https://bsalmankurt.github.io/optik-defter.html)
